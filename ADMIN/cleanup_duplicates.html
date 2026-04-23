@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🧹 Cleanup Duplicate Users - Firestore</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: #1a1a2e;
+            color: #eee;
+            padding: 20px;
+        }
+
+        h1 {
+            color: #e94560;
+            margin-bottom: 10px;
+        }
+
+        .subtitle {
+            color: #888;
+            margin-bottom: 20px;
+        }
+
+        .card {
+            background: #16213e;
+            border-radius: 12px;
+            padding: 20px;
+            margin-bottom: 16px;
+            border: 1px solid #0f3460;
+        }
+
+        .card h2 {
+            color: #e94560;
+            font-size: 16px;
+            margin-bottom: 8px;
+        }
+
+        button {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 14px;
+            transition: all 0.2s;
+        }
+
+        .btn-scan {
+            background: #0f3460;
+            color: #fff;
+        }
+
+        .btn-scan:hover {
+            background: #1a4a8a;
+        }
+
+        .btn-delete {
+            background: #e94560;
+            color: #fff;
+            margin-top: 12px;
+        }
+
+        .btn-delete:hover {
+            background: #c9374f;
+        }
+
+        .btn-delete:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        #log {
+            background: #0a0a1a;
+            border-radius: 8px;
+            padding: 16px;
+            font-family: 'Consolas', monospace;
+            font-size: 13px;
+            max-height: 500px;
+            overflow-y: auto;
+            white-space: pre-wrap;
+            line-height: 1.6;
+        }
+
+        .log-info {
+            color: #5dade2;
+        }
+
+        .log-warn {
+            color: #f39c12;
+        }
+
+        .log-error {
+            color: #e94560;
+        }
+
+        .log-success {
+            color: #2ecc71;
+        }
+
+        .log-dup {
+            color: #f1c40f;
+            background: rgba(241, 196, 15, 0.1);
+            padding: 2px 4px;
+            border-radius: 3px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 12px;
+            font-size: 13px;
+        }
+
+        th,
+        td {
+            padding: 8px 12px;
+            text-align: left;
+            border-bottom: 1px solid #0f3460;
+        }
+
+        th {
+            color: #e94560;
+            font-weight: 600;
+        }
+
+        tr:hover {
+            background: rgba(233, 69, 96, 0.05);
+        }
+
+        .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .badge-keep {
+            background: #2ecc7133;
+            color: #2ecc71;
+        }
+
+        .badge-delete {
+            background: #e9456033;
+            color: #e94560;
+        }
+
+        .stats {
+            display: flex;
+            gap: 16px;
+            margin-bottom: 16px;
+        }
+
+        .stat {
+            background: #0f3460;
+            padding: 12px 20px;
+            border-radius: 8px;
+            text-align: center;
+        }
+
+        .stat-value {
+            font-size: 24px;
+            font-weight: 700;
+            color: #e94560;
+        }
+
+        .stat-label {
+            font-size: 12px;
+            color: #888;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>🧹 Cleanup Duplicate Users</h1>
+    <p class="subtitle">Scan semua collection user di Firestore dan hapus dokumen duplikat</p>
+
+    <div class="stats" id="stats" style="display:none">
+        <div class="stat">
+            <div class="stat-value" id="totalDocs">0</div>
+            <div class="stat-label">Total Docs</div>
+        </div>
+        <div class="stat">
+            <div class="stat-value" id="totalDups">0</div>
+            <div class="stat-label">Duplicates</div>
+        </div>
+        <div class="stat">
+            <div class="stat-value" id="toDelete">0</div>
+            <div class="stat-label">To Delete</div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h2>Step 1: Scan untuk duplikat</h2>
+        <p style="color:#888; margin-bottom:12px">Scan semua collection (users_bootcamp, users_wpb, users_vl,
+            users_staff) dan cari dokumen dengan Kode_Redeem yang sama.</p>
+        <button class="btn-scan" onclick="scanDuplicates()">🔍 Scan Duplicates</button>
+    </div>
+
+    <div class="card" id="resultsCard" style="display:none">
+        <h2>Step 2: Review & Delete</h2>
+        <p style="color:#888; margin-bottom:12px">Berikut dokumen duplikat yang ditemukan. Yang akan
+            di-<strong>KEEP</strong> adalah yang dibuat oleh GAS sync (biasanya lebih lengkap). Yang
+            <strong>DELETE</strong> adalah yang dibuat oleh Admin import dengan ID yang salah.</p>
+        <div id="resultsTable"></div>
+        <button class="btn-delete" id="deleteBtn" onclick="deleteDuplicates()" disabled>🗑️ Delete All
+            Duplicates</button>
+    </div>
+
+    <div class="card">
+        <h2>Log</h2>
+        <div id="log"></div>
+    </div>
+
+    <!-- Firebase SDK (v9 compat) -->
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+
+    <script>
+        // Firebase Config
+        const firebaseConfig = {
+            apiKey: "AIzaSyA58pgACAIDK2sQbjb7Xo7k0bjHRnX3hx8",
+            authDomain: "student-center-ioda.firebaseapp.com",
+            projectId: "student-center-ioda",
+            storageBucket: "student-center-ioda.firebasestorage.app",
+            messagingSenderId: "294379786645",
+            appId: "1:294379786645:web:693cfd102f89ebb286669c"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+
+        const COLLECTIONS = ['users_bootcamp', 'users_wpb', 'users_vl', 'users_staff'];
+        let duplicatesToDelete = [];
+
+        function log(msg, type = 'info') {
+            const el = document.getElementById('log');
+            const cls = `log-${type}`;
+            el.innerHTML += `<span class="${cls}">${msg}</span>\n`;
+            el.scrollTop = el.scrollHeight;
+        }
+
+        async function scanDuplicates() {
+            const logEl = document.getElementById('log');
+            logEl.innerHTML = '';
+            duplicatesToDelete = [];
+            let totalDocs = 0;
+            let totalDups = 0;
+
+            log('🚀 Starting scan...', 'info');
+
+            for (const col of COLLECTIONS) {
+                log(`\n📂 Scanning collection: ${col}`, 'info');
+
+                try {
+                    const snapshot = await db.collection(col).get();
+                    const docs = snapshot.docs;
+                    log(`   Found ${docs.length} documents`, 'info');
+                    totalDocs += docs.length;
+
+                    // Group by Kode_Redeem
+                    const byRedeem = {};
+                    for (const doc of docs) {
+                        const data = doc.data();
+                        const redeem = data.Kode_Redeem || '';
+                        if (!redeem) continue;
+
+                        // Create a composite key: Kode_Redeem + Kode_Kelas + Program
+                        const key = `${redeem}|${data.Kode_Kelas || ''}|${data.Program || ''}`;
+
+                        if (!byRedeem[key]) byRedeem[key] = [];
+                        byRedeem[key].push({
+                            id: doc.id,
+                            collection: col,
+                            data: data,
+                            ref: doc.ref
+                        });
+                    }
+
+                    // Find duplicates
+                    for (const [key, group] of Object.entries(byRedeem)) {
+                        if (group.length > 1) {
+                            totalDups += group.length - 1;
+                            log(`   ⚠️ DUPLICATE: ${key} → ${group.length} docs: ${group.map(g => g.id).join(', ')}`, 'warn');
+
+                            // Decide which to keep:
+                            // - Prefer older document (from GAS sync, usually has more data)
+                            // - Prefer doc with more fields (more complete data)
+                            // - Prefer doc with Data_Source !== "ADMIN_PANEL" (GAS sync docs don't have this)
+                            const sorted = group.sort((a, b) => {
+                                // Prefer non-admin docs (GAS sync)
+                                const aAdmin = a.data.Data_Source === 'ADMIN_PANEL' ? 1 : 0;
+                                const bAdmin = b.data.Data_Source === 'ADMIN_PANEL' ? 1 : 0;
+                                if (aAdmin !== bAdmin) return aAdmin - bAdmin;
+
+                                // Prefer more fields
+                                const aFields = Object.keys(a.data).length;
+                                const bFields = Object.keys(b.data).length;
+                                return bFields - aFields;
+                            });
+
+                            // Keep first (best), delete rest
+                            const keep = sorted[0];
+                            const toDelete = sorted.slice(1);
+
+                            log(`     ✅ KEEP: ${keep.id} (${Object.keys(keep.data).length} fields, Source=${keep.data.Data_Source || 'GAS_SYNC'})`, 'success');
+                            for (const del of toDelete) {
+                                log(`     🗑️ DELETE: ${del.id} (${Object.keys(del.data).length} fields, Source=${del.data.Data_Source || 'GAS_SYNC'})`, 'error');
+                                duplicatesToDelete.push(del);
+                            }
+                        }
+                    }
+                } catch (err) {
+                    log(`   ❌ Error scanning ${col}: ${err.message}`, 'error');
+                }
+            }
+
+            // Show stats
+            document.getElementById('stats').style.display = 'flex';
+            document.getElementById('totalDocs').textContent = totalDocs;
+            document.getElementById('totalDups').textContent = totalDups;
+            document.getElementById('toDelete').textContent = duplicatesToDelete.length;
+
+            if (duplicatesToDelete.length > 0) {
+                document.getElementById('resultsCard').style.display = 'block';
+                document.getElementById('deleteBtn').disabled = false;
+
+                // Build table
+                let html = '<table><tr><th>Action</th><th>Collection</th><th>Doc ID</th><th>Kode_Redeem</th><th>Nama</th><th>Program</th><th>Source</th></tr>';
+                for (const dup of duplicatesToDelete) {
+                    html += `<tr>
+                        <td><span class="badge badge-delete">DELETE</span></td>
+                        <td>${dup.collection}</td>
+                        <td>${dup.id}</td>
+                        <td>${dup.data.Kode_Redeem || '-'}</td>
+                        <td>${dup.data.Nama_Peserta || dup.data.Nama_Mentor || '-'}</td>
+                        <td>${dup.data.Program || '-'}</td>
+                        <td>${dup.data.Data_Source || 'GAS'}</td>
+                    </tr>`;
+                }
+                html += '</table>';
+                document.getElementById('resultsTable').innerHTML = html;
+
+                log(`\n🎯 Summary: ${totalDups} duplicates found, ${duplicatesToDelete.length} docs to delete`, 'warn');
+            } else {
+                log('\n✅ No duplicates found! All clean.', 'success');
+                document.getElementById('resultsCard').style.display = 'none';
+            }
+        }
+
+        async function deleteDuplicates() {
+            if (duplicatesToDelete.length === 0) return;
+
+            const confirmed = confirm(`Yakin mau hapus ${duplicatesToDelete.length} dokumen duplikat?\n\nTindakan ini TIDAK bisa di-undo!`);
+            if (!confirmed) return;
+
+            document.getElementById('deleteBtn').disabled = true;
+            document.getElementById('deleteBtn').textContent = '⏳ Deleting...';
+
+            log('\n🗑️ Starting deletion...', 'warn');
+
+            let deleted = 0;
+            let errors = 0;
+
+            // Delete in batches of 500
+            const BATCH_SIZE = 500;
+            for (let i = 0; i < duplicatesToDelete.length; i += BATCH_SIZE) {
+                const batch = db.batch();
+                const chunk = duplicatesToDelete.slice(i, i + BATCH_SIZE);
+
+                for (const dup of chunk) {
+                    batch.delete(dup.ref);
+                }
+
+                try {
+                    await batch.commit();
+                    deleted += chunk.length;
+                    log(`   ✅ Deleted batch ${Math.floor(i / BATCH_SIZE) + 1}: ${chunk.length} docs`, 'success');
+                } catch (err) {
+                    errors += chunk.length;
+                    log(`   ❌ Batch error: ${err.message}`, 'error');
+                }
+            }
+
+            log(`\n🎉 Done! Deleted: ${deleted}, Errors: ${errors}`, deleted > 0 ? 'success' : 'error');
+            document.getElementById('deleteBtn').textContent = `✅ Done! ${deleted} deleted`;
+            document.getElementById('toDelete').textContent = '0';
+        }
+    </script>
+</body>
+
+</html>

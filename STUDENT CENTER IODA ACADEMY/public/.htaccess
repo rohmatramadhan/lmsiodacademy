@@ -1,0 +1,24 @@
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /portal-belajar/
+  RewriteRule ^index\.html$ - [L]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule . /portal-belajar/index.html [L]
+</IfModule>
+
+# --- PREVENT CACHE MERUSAK UPDATE APLIKASI ---
+<IfModule mod_headers.c>
+    # 1. Matikan cache HANYA untuk file index.html (Agar selalu memuat versi terbaru)
+    <FilesMatch "\.(html|htm)$">
+        Header set Cache-Control "no-cache, no-store, must-revalidate"
+        Header set Pragma "no-cache"
+        Header set Expires 0
+    </FilesMatch>
+
+    # 2. Izinkan cache jangka panjang untuk file Assets (.js, .css, gambar) agar kuota murah & cepat
+    # Karena Vite otomatis mengubah nama file JS/CSS saat ada update, ini 100% aman diset lama.
+    <FilesMatch "\.(js|css|webp|png|jpg|jpeg|gif|svg|ico)$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </FilesMatch>
+</IfModule>

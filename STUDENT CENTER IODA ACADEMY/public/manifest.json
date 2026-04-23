@@ -1,0 +1,20 @@
+{
+  "name": "Student Center Ioda Academy",
+  "short_name": "Student Center",
+  "start_url": "/portal-belajar/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#652f8e",
+  "icons": [
+    {
+      "src": "/portal-belajar/logo.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/portal-belajar/logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
